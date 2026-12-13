@@ -8,6 +8,8 @@ import {
   Alert,
   Switch,
   AppState,
+  Platform,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -31,8 +33,11 @@ import { resolveApiUrl } from '@/lib/apiUrl';
 import apiService from '@/services/api';
 import telemetry from '@/lib/telemetry';
 import { useAuth } from '@/lib/auth';
+import { clearBillImages } from '@/lib/billMedia';
 import AdBanner from '@/components/AdBanner';
 import type { Bill } from '@/types';
+import RentalSelector from '@/components/RentalSelector';
+import { useRentals } from '@/lib/rentals';
 
 // Build a CSV body from a list of bills. Quoting wraps every field so commas
 // in things like landlord names don't break parsing.
@@ -94,6 +99,13 @@ export default function SettingsScreen() {
   const { t, changeLanguage, currentLanguage } = useTranslation();
   const { showToast } = useToast();
   const { user, mode: authMode, signOut, deleteAccount } = useAuth();
+  const { selection, readOnly } = useRentals();
+  const scopeRef = useRef({ selection, readOnly });
+  scopeRef.current = { selection, readOnly };
+  const loadedScope = useRef<string | null>(null);
+  const settingsSequence = useRef(0);
+  const [settingsLoading, setSettingsLoading] = useState(true);
+  const [settingsFailure, setSettingsFailure] = useState(false);
   const devModeAvailable = isDevModeAvailable();
   const [devModeState, setDevModeStateLocal] = useState<DevModeState>(getDevMode());
   
@@ -141,6 +153,7 @@ export default function SettingsScreen() {
 
   // Use a ref to keep the latest state, used when leaving the page
   const latestStateRef = useRef({
+    rentalId: selection,
     settings,
     electricityRateText,
     selectedLanguage,
@@ -157,6 +170,7 @@ export default function SettingsScreen() {
   // Sync the ref with the latest state
   useEffect(() => {
     latestStateRef.current = {
+      rentalId: selection,
       settings,
       electricityRateText,
       selectedLanguage,
@@ -169,7 +183,7 @@ export default function SettingsScreen() {
       isCheckingUnsavedChanges,
       isLeavingPage
     };
-  }, [settings, electricityRateText, selectedLanguage, notificationsEnabled, autoBackup, initialSettings, initialNotifications, initialAutoBackup, initialLanguage, isCheckingUnsavedChanges, isLeavingPage]);
+  }, [selection, settings, electricityRateText, selectedLanguage, notificationsEnabled, autoBackup, initialSettings, initialNotifications, initialAutoBackup, initialLanguage, isCheckingUnsavedChanges, isLeavingPage]);
 
   const paymentMethods = [
     { label: t('paymentMethods.bankTransfer'), value: t('paymentMethods.bankTransfer') },
@@ -207,7 +221,8 @@ export default function SettingsScreen() {
   useEffect(() => {
     console.log('settings page loaded');
     loadSettings(true); // Force reload on first load
-  }, []);
+    return () => { settingsSequence.current += 1; };
+  }, [selection]);
 
   // Subscribe to dev-mode changes so other parts of the app can update state too
   useEffect(() => {
@@ -331,7 +346,9 @@ export default function SettingsScreen() {
     try {
       // Prefer fetching the freshest saved settings from the backend
       console.log('refetching latest saved settings from backend...');
-      const latestSavedSettings = await settingsService.getSettings();
+      const target = latestStateRef.current.rentalId;
+      const latestSavedSettings = await settingsService.getSettings(target);
+      if (target !== scopeRef.current.selection) return;
       console.log('latest saved settings from backend:', latestSavedSettings);
 
       const restored = {
@@ -409,8 +426,16 @@ export default function SettingsScreen() {
       return;
     }
 
+    const request = ++settingsSequence.current;
+    const target = scopeRef.current.selection;
+    setSettingsLoading(true);
+    setSettingsFailure(false);
+    loadedScope.current = null;
+    setHasChanges(false);
+    if (target === 'all') { setSettingsLoading(false); return; }
     try {
-      const loadedSettings = await settingsService.getSettings();
+      const loadedSettings = await settingsService.getSettings(target);
+      if (request !== settingsSequence.current || target !== scopeRef.current.selection) return;
       console.log('loaded settings:', loadedSettings);
 
       // Pre-fill the (editable) default template when the user hasn't set one
@@ -425,14 +450,17 @@ export default function SettingsScreen() {
       setSettings(withTemplate);
       setElectricityRateText(withTemplate.defaultElectricityRate.toString());
       setInitialSettings({ ...withTemplate });
+      loadedScope.current = target;
 
       // Initialise the language
       setSelectedLanguage(currentLanguage);
       setInitialLanguage(currentLanguage);
 
       // Important: capture the current notification/backup settings as initial values after loading
-      setInitialNotifications(notificationsEnabled);
-      setInitialAutoBackup(autoBackup);
+      setInitialNotifications(withTemplate.notificationsEnabled ?? true);
+      setNotificationsEnabled(withTemplate.notificationsEnabled ?? true);
+      setInitialAutoBackup(withTemplate.autoBackup ?? false);
+      setAutoBackup(withTemplate.autoBackup ?? false);
       setHasChanges(false);
       setIsCheckingUnsavedChanges(false);
       setShouldReloadSettings(true); // Allow reloading on subsequent focuses
@@ -450,6 +478,9 @@ export default function SettingsScreen() {
       }, 100);
     } catch (error) {
       console.error(t('settings.loadSettingsFailed'), error);
+      if (request === settingsSequence.current) setSettingsFailure(true);
+    } finally {
+      if (request === settingsSequence.current) setSettingsLoading(false);
     }
   };
 
@@ -475,6 +506,10 @@ export default function SettingsScreen() {
   // Shared save logic
   const performSave = async (stateToSave?: typeof latestStateRef.current) => {
     const currentState = stateToSave || latestStateRef.current;
+    const target = currentState.rentalId;
+    if (scopeRef.current.readOnly || target === 'all' || target !== scopeRef.current.selection || loadedScope.current !== target) {
+      throw new Error('errors.rental.read_only');
+    }
 
     // Build the settings object to save
     const finalSettings = {
@@ -483,13 +518,17 @@ export default function SettingsScreen() {
       // Saving defaults counts as completing onboarding; the capture flow is
       // gated on this so first-time users configure their rate/rent first.
       setupCompleted: true,
+      notificationsEnabled: currentState.notificationsEnabled,
+      autoBackup: currentState.autoBackup,
+      language: currentState.selectedLanguage,
     };
 
     console.log('saving settings:', finalSettings);
     console.log('about to change language to:', currentState.selectedLanguage);
 
     // Save settings to the backend
-    await settingsService.saveSettings(finalSettings);
+    await settingsService.saveSettings(finalSettings, target);
+    if (target !== scopeRef.current.selection) return true;
 
     // If the language changed, apply it
     if (currentState.selectedLanguage !== currentState.initialLanguage) {
@@ -500,7 +539,8 @@ export default function SettingsScreen() {
     }
 
     // Verify what was saved and use the actual stored values as the new initial settings
-    const savedSettings = await settingsService.getSettings();
+    const savedSettings = await settingsService.getSettings(target);
+    if (target !== scopeRef.current.selection) return true;
     console.log('verified post-save settings:', savedSettings);
 
     // Use the actual stored values returned from the API instead of the local finalSettings
@@ -593,6 +633,17 @@ export default function SettingsScreen() {
     );
   };
 
+  const clearLocalAttachments = async (): Promise<boolean> => {
+    if (!user?.uid) return true;
+    try {
+      await clearBillImages(user.uid);
+      return true;
+    } catch {
+      Alert.alert(t('common.error'), t('billMedia.cleanupFailed'));
+      return false;
+    }
+  };
+
   const handleClearData = () => {
     Alert.alert(
       t('settings.clearDataTitle'),
@@ -605,8 +656,9 @@ export default function SettingsScreen() {
           onPress: async () => {
             try {
               await apiService.clearData();
+              const localCleared = await clearLocalAttachments();
               setSettings(SYSTEM_DEFAULT_SETTINGS);
-              showToast({ kind: 'success', message: t('settings.allDataCleared') });
+              if (localCleared) showToast({ kind: 'success', message: t('settings.allDataCleared') });
             } catch (err) {
               telemetry.captureException(err, { scope: 'settings.clearData' });
               Alert.alert(t('common.error'), t('settings.clearDataFailed'));
@@ -617,6 +669,37 @@ export default function SettingsScreen() {
     );
   };
 
+  const beforeScopeChange = async (): Promise<boolean> => {
+    const state = latestStateRef.current;
+    if (!getCurrentHasChanges(state) || !state.initialSettings) return true;
+    return new Promise(resolve => {
+      const discard = () => {
+        const restored = state.initialSettings!;
+        setSettings({ ...restored });
+        setElectricityRateText(String(restored.defaultElectricityRate));
+        setSelectedLanguage(state.initialLanguage);
+        setNotificationsEnabled(state.initialNotifications);
+        setAutoBackup(state.initialAutoBackup);
+        setHasChanges(false);
+        latestStateRef.current = { ...state, settings: { ...restored },
+          electricityRateText: String(restored.defaultElectricityRate), selectedLanguage: state.initialLanguage,
+          notificationsEnabled: state.initialNotifications, autoBackup: state.initialAutoBackup };
+        resolve(true);
+      };
+      if (Platform.OS === 'web') {
+        if (globalThis.confirm(t('rentals.unsavedSwitch'))) discard(); else resolve(false);
+      } else Alert.alert(t('settings.unsavedChangesTitle'), t('rentals.unsavedSwitch'), [
+        { text: t('common.cancel'), style: 'cancel', onPress: () => resolve(false) },
+        { text: t('settings.discardChanges'), style: 'destructive', onPress: discard },
+      ], { cancelable: true, onDismiss: () => resolve(false) });
+    });
+  };
+
+  if (selection === 'all') return <SafeAreaView className="flex-1 bg-background" edges={['top']}>
+    <View className="px-5"><RentalSelector allowAll={false} beforeChange={beforeScopeChange} /></View>
+    <View className="flex-1 items-center justify-center px-6"><Text className="text-base text-foreground">{t('errors.rental.select_one')}</Text></View>
+  </SafeAreaView>;
+
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <ScrollView 
@@ -626,12 +709,21 @@ export default function SettingsScreen() {
         contentContainerStyle={{ paddingBottom: 20 }}
       >
         <View className="p-5">
+          <RentalSelector beforeChange={beforeScopeChange} disabled={settingsLoading} />
+          {settingsLoading && <ActivityIndicator className="mt-4" />}
+          {settingsFailure && <View className="border-l-2 border-destructive pl-3 py-4 gap-3">
+            <Text accessibilityRole="alert" className="text-sm text-foreground">{t('errors.settings.load_failed')}</Text>
+            <TouchableOpacity onPress={() => loadSettings(true)}><Text className="text-primary font-semibold">{t('common.retry')}</Text></TouchableOpacity>
+          </View>}
+          {readOnly && <Text className="text-sm text-muted-foreground mt-3">{t('rentals.readOnly')}</Text>}
           <Text className="text-3xl font-bold text-foreground mb-6">
             {t('settings.title')}
           </Text>
 
           {/* Default values section */}
-          <View className="bg-white dark:bg-gray-800 rounded-2xl p-5 mb-5 shadow-sm">
+          <View pointerEvents={readOnly || settingsLoading ? 'none' : 'auto'}
+            style={settingsFailure ? { display: 'none' } : undefined}
+            className={`bg-white dark:bg-gray-800 rounded-2xl p-5 mb-5 shadow-sm ${readOnly || settingsLoading ? 'opacity-50' : ''}`}>
             <Text className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
               {t('settings.defaults')}
             </Text>
@@ -836,7 +928,9 @@ export default function SettingsScreen() {
                       onPress: async () => {
                         try {
                           await deleteAccount();
-                          showToast({ kind: 'success', message: t('settings.accountDeleted') });
+                          if (await clearLocalAttachments()) {
+                            showToast({ kind: 'success', message: t('settings.accountDeleted') });
+                          }
                         } catch (err) {
                           telemetry.captureException(err, { scope: 'settings.deleteAccount' });
                           const msg = err instanceof Error && err.message.includes('recent')
@@ -1014,7 +1108,7 @@ export default function SettingsScreen() {
                   console.log('reset button pressed');
                   await restoreToLastSavedState();
                 }}
-                disabled={!hasChanges}
+                disabled={!hasChanges || readOnly || settingsLoading || settingsFailure}
                 style={{
                   shadowColor: '#000',
                   shadowOffset: {
@@ -1050,7 +1144,7 @@ export default function SettingsScreen() {
                     : 'bg-gray-200 dark:bg-gray-700 border-gray-300 dark:border-gray-600 opacity-60'
                 }`}
                 onPress={() => saveSettings(true)}
-                disabled={!hasChanges}
+                disabled={!hasChanges || readOnly || settingsLoading || settingsFailure}
                 style={{
                   shadowColor: hasChanges ? '#3B82F6' : '#000',
                   shadowOffset: {

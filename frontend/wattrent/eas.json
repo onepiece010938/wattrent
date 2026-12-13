@@ -26,6 +26,10 @@
       "distribution": "internal",
       "channel": "staging",
       "environment": "preview",
+      "autoIncrement": true,
+      "android": {
+        "buildType": "apk"
+      },
       "env": {
         "EXPO_PUBLIC_ENV": "staging",
         "EXPO_PUBLIC_DEV_MODE_ENABLED": "true",

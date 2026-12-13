@@ -15,6 +15,7 @@ import DevModeBanner from '@/components/DevModeBanner';
 import telemetry from '@/lib/telemetry';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { initAds } from '@/lib/ads';
+import { RentalProvider } from '@/lib/rentals';
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
@@ -101,6 +102,7 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <AuthProvider>
         <ToastProvider>
+          <RentalProvider>
           <StatusBar style="auto" />
           <DevModeBanner />
           <AuthRouteGate>
@@ -111,6 +113,7 @@ export default function RootLayout() {
               <Stack.Screen name="+not-found" />
             </Stack>
           </AuthRouteGate>
+          </RentalProvider>
         </ToastProvider>
       </AuthProvider>
     </SafeAreaProvider>

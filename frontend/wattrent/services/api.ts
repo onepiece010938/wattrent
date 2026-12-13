@@ -1,6 +1,7 @@
-import { ApiResponse, Bill, OCRResult } from '@/types';
+import { ApiResponse, Bill, OCRResult, Rental, RentalMember, RentalInvite, RentalRole, ExpenseReport } from '@/types';
 import { resolveApiUrl } from '@/lib/apiUrl';
 import i18n from '@/lib/i18n';
+import { getRentalSelection, scopedEndpoint } from '@/lib/rentalSelection';
 
 export interface CreateBillPayload {
   meterReading: number;
@@ -11,6 +12,7 @@ export interface CreateBillPayload {
   /** YYYY-MM */
   period: string;
   imageUrl?: string;
+  meterReplaced?: boolean;
 }
 
 export interface SignedUploadResult {
@@ -22,6 +24,7 @@ export interface SignedUploadResult {
 export interface RequestOptions extends Omit<RequestInit, 'signal'> {
   /** Request-specific timeout in milliseconds. Defaults to 15s. OCR uses 30s. */
   timeoutMs?: number;
+  rentalId?: string;
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -44,6 +47,7 @@ class ApiService {
     options?: RequestOptions,
   ): Promise<ApiResponse<T>> {
     const baseUrl = this.getBaseUrl();
+    const resolvedEndpoint = scopedEndpoint(endpoint, options?.rentalId);
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       ...((options?.headers as Record<string, string>) ?? {}),
@@ -64,9 +68,10 @@ class ApiService {
 
     let response: Response;
     try {
-      const { timeoutMs: _tmo, ...fetchOptions } = options ?? {};
+      const { timeoutMs: _tmo, rentalId: _rental, ...fetchOptions } = options ?? {};
       void _tmo;
-      response = await fetch(`${baseUrl}${endpoint}`, {
+      void _rental;
+      response = await fetch(`${baseUrl}${resolvedEndpoint}`, {
         ...fetchOptions,
         headers,
         signal: controller.signal,
@@ -97,21 +102,23 @@ class ApiService {
   }
 
   // OCR
-  async processImage(input: { imageBase64?: string; imageUrl?: string; previousReading?: number }): Promise<OCRResult> {
+  async processImage(input: { imageBase64?: string; imageUrl?: string; previousReading?: number; previousUsage?: number }, rentalId?: string): Promise<OCRResult> {
     const response = await this.request<OCRResult>('/ocr/process', {
       method: 'POST',
       body: JSON.stringify(input),
       // Gemini can take a few seconds; allow 30s before we give up
-      timeoutMs: 30_000,
+      timeoutMs: 60_000,
+      rentalId,
     });
     return response.data!;
   }
 
   // Uploads
-  async signUpload(billId: string, contentType: string): Promise<SignedUploadResult> {
+  async signUpload(billId: string, contentType: string, rentalId?: string): Promise<SignedUploadResult> {
     const response = await this.request<SignedUploadResult>('/uploads/sign', {
       method: 'POST',
       body: JSON.stringify({ billId, contentType }),
+      rentalId,
     });
     return response.data!;
   }
@@ -193,42 +200,101 @@ class ApiService {
   }
 
   // Bills
-  async createBill(payload: CreateBillPayload): Promise<Bill> {
+  async createBill(payload: CreateBillPayload, rentalId?: string): Promise<Bill> {
     const response = await this.request<Bill>('/bills', {
       method: 'POST',
       body: JSON.stringify(payload),
+      rentalId,
     });
     return response.data!;
   }
 
-  async getBills(): Promise<Bill[]> {
-    const response = await this.request<Bill[]>('/bills');
+  async getBills(rentalId = getRentalSelection()): Promise<Bill[]> {
+    const response = rentalId === 'all'
+      ? await this.request<Bill[]>('/rentals/bills?rentalId=all')
+      : await this.request<Bill[]>('/bills', { rentalId });
     return response.data || [];
   }
 
-  async getBill(id: string): Promise<Bill> {
-    const response = await this.request<Bill>(`/bills/${id}`);
+  async getBill(id: string, rentalId?: string): Promise<Bill> {
+    const response = await this.request<Bill>(`/bills/${encodeURIComponent(id)}`, { rentalId });
     return response.data!;
   }
 
-  async getLatestBill(): Promise<Bill | null> {
-    const response = await this.request<Bill>('/bills/latest');
+  async getLatestBill(rentalId?: string): Promise<Bill | null> {
+    const response = await this.request<Bill>('/bills/latest', { rentalId });
     return response.data || null;
   }
 
   /** Toggle payment status (true = paid). */
-  async setPaymentStatus(id: string, paid: boolean): Promise<Bill> {
+  async setPaymentStatus(id: string, paid: boolean, rentalId?: string): Promise<Bill> {
     const response = await this.request<Bill>(`/bills/${id}/payment`, {
       method: 'PUT',
       body: JSON.stringify({ paid }),
+      rentalId,
     });
     return response.data!;
   }
 
-  async deleteBill(id: string): Promise<void> {
+  async deleteBill(id: string, rentalId?: string): Promise<void> {
     await this.request<void>(`/bills/${id}`, {
       method: 'DELETE',
+      rentalId,
     });
+  }
+
+  async getRentals(): Promise<Rental[]> {
+    return (await this.request<Rental[]>('/rentals')).data ?? [];
+  }
+
+  async createRental(name: string): Promise<Rental> {
+    return (await this.request<Rental>('/rentals', { method: 'POST', body: JSON.stringify({ name }) })).data!;
+  }
+
+  async updateRental(id: string, payload: { name?: string; archived?: boolean }): Promise<Rental> {
+    return (await this.request<Rental>(`/rentals/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) })).data!;
+  }
+
+  async deleteRental(id: string): Promise<void> {
+    await this.request(`/rentals/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  async getRentalMembers(id: string): Promise<RentalMember[]> {
+    return (await this.request<RentalMember[]>(`/rentals/${encodeURIComponent(id)}/members`)).data ?? [];
+  }
+
+  async setRentalMemberRole(id: string, uid: string, role: Exclude<RentalRole, 'owner'>): Promise<void> {
+    await this.request(`/rentals/${encodeURIComponent(id)}/members/${encodeURIComponent(uid)}`, { method: 'PATCH', body: JSON.stringify({ role }) });
+  }
+
+  async removeRentalMember(id: string, uid: string): Promise<void> {
+    await this.request(`/rentals/${encodeURIComponent(id)}/members/${encodeURIComponent(uid)}`, { method: 'DELETE' });
+  }
+
+  async transferRental(id: string, uid: string): Promise<void> {
+    await this.request(`/rentals/${encodeURIComponent(id)}/ownership`, { method: 'POST', body: JSON.stringify({ uid }) });
+  }
+
+  async getRentalInvites(id: string): Promise<RentalInvite[]> {
+    return (await this.request<RentalInvite[]>(`/rentals/${encodeURIComponent(id)}/invites`)).data ?? [];
+  }
+
+  async createRentalInvite(id: string, email: string, role: 'editor' | 'viewer'): Promise<{ invite: RentalInvite; code: string }> {
+    return (await this.request<{ invite: RentalInvite; code: string }>(`/rentals/${encodeURIComponent(id)}/invites`, {
+      method: 'POST', body: JSON.stringify({ email, role }),
+    })).data!;
+  }
+
+  async revokeRentalInvite(id: string, invite: string): Promise<void> {
+    await this.request(`/rentals/${encodeURIComponent(id)}/invites/${encodeURIComponent(invite)}`, { method: 'DELETE' });
+  }
+
+  async acceptRentalInvite(code: string): Promise<Rental> {
+    return (await this.request<Rental>('/rentals/accept', { method: 'POST', body: JSON.stringify({ code }) })).data!;
+  }
+
+  async getExpenseReport(year: number, rentalId = getRentalSelection()): Promise<ExpenseReport> {
+    return (await this.request<ExpenseReport>(`/reports/expenses?year=${year}&rentalId=${encodeURIComponent(rentalId)}`, { timeoutMs: 30_000 })).data!;
   }
 
   // Auth (LINE) — backend exchanges the OAuth code for a Firebase custom token.

@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"cloud.google.com/go/storage"
 	"google.golang.org/api/iterator"
+	"wattrent/internal/models"
 )
 
 // StorageService handles meter photos: signed upload / signed download.
@@ -37,12 +39,15 @@ func NewStorageService(client *storage.Client, bucketName string) *StorageServic
 //   - Validity: 15 minutes
 //   - Only writes to users/{uid}/bills/{billId}.{ext} are allowed
 func (s *StorageService) SignedUploadURL(ctx context.Context, uid, billID, contentType string) (uploadURL, gcsPath string, expiresAt time.Time, err error) {
+	if uid == "" || !rentalIDPattern.MatchString(billID) {
+		return "", "", time.Time{}, rentalError(400, "invalid_image_scope")
+	}
 	ext, ok := imageExt(contentType)
 	if !ok {
 		return "", "", time.Time{}, fmt.Errorf("unsupported contentType: %s", contentType)
 	}
 
-	objectPath := fmt.Sprintf("users/%s/bills/%s.%s", uid, billID, ext)
+	objectPath := fmt.Sprintf("%sbills/%s.%s", recordObjectPrefix(ctx, uid), billID, ext)
 	expiresAt = time.Now().Add(15 * time.Minute)
 
 	opts := &storage.SignedURLOptions{
@@ -67,6 +72,9 @@ func (s *StorageService) SignedDownloadURL(ctx context.Context, gcsPath string) 
 	if err != nil {
 		return "", time.Time{}, err
 	}
+	if err := validateRecordImage(ctx, models.ActorFromContext(ctx).UID, gcsPath); err != nil {
+		return "", time.Time{}, err
+	}
 
 	expiresAt := time.Now().Add(1 * time.Hour)
 	url, err := s.client.Bucket(bucket).SignedURL(object, &storage.SignedURLOptions{
@@ -85,6 +93,9 @@ func (s *StorageService) SignedDownloadURL(ctx context.Context, gcsPath string) 
 // API (which cannot read gs:// directly). Also returns the contentType for
 // the MIME header.
 func (s *StorageService) DownloadObject(ctx context.Context, gcsPath string) (data []byte, contentType string, err error) {
+	if err := validateRecordImage(ctx, models.ActorFromContext(ctx).UID, gcsPath); err != nil {
+		return nil, "", err
+	}
 	bucket, object, err := parseGCSPath(gcsPath, s.bucketName)
 	if err != nil {
 		return nil, "", err
@@ -123,6 +134,17 @@ func (s *StorageService) DeleteUserObjects(ctx context.Context, uid string) erro
 	}
 
 	prefix := fmt.Sprintf("users/%s/", uid)
+	return s.deleteObjectsWithPrefix(ctx, prefix)
+}
+
+func (s *StorageService) DeleteRentalObjects(ctx context.Context, rentalID string) error {
+	if !rentalIDPattern.MatchString(rentalID) {
+		return rentalError(400, "forbidden")
+	}
+	return s.deleteObjectsWithPrefix(ctx, "rentals/"+rentalID+"/")
+}
+
+func (s *StorageService) deleteObjectsWithPrefix(ctx context.Context, prefix string) error {
 	bucket := s.client.Bucket(s.bucketName)
 	it := bucket.Objects(ctx, &storage.Query{Prefix: prefix})
 
@@ -177,6 +199,9 @@ func parseGCSPath(gcsPath, expectedBucket string) (bucket, object string, err er
 	}
 	if bucket == "" || object == "" {
 		return "", "", fmt.Errorf("invalid gcs path: %s", gcsPath)
+	}
+	if strings.Contains(object, "..") {
+		return "", "", fmt.Errorf("invalid object path")
 	}
 	if expectedBucket != "" && bucket != expectedBucket {
 		return "", "", fmt.Errorf("bucket mismatch: got %s, want %s", bucket, expectedBucket)

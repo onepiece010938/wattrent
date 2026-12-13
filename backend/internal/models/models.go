@@ -80,6 +80,10 @@ type OCRResult struct {
 // Path: /users/{uid}/bills/{billId}
 type Bill struct {
 	ID               string    `firestore:"-"                 json:"id"`
+	RentalID         string    `firestore:"-"                 json:"rentalId,omitempty"`
+	RentalName       string    `firestore:"-"                 json:"rentalName,omitempty"`
+	CreatedBy        *Actor    `firestore:"createdBy,omitempty" json:"createdBy,omitempty"`
+	PaidBy           *Actor    `firestore:"paidBy,omitempty" json:"paidBy,omitempty"`
 	Period           string    `firestore:"period"             json:"period"`
 	PeriodStart      time.Time `firestore:"periodStart"        json:"periodStart"`
 	MeterReading     float64   `firestore:"meterReading"       json:"meterReading"`
@@ -115,6 +119,7 @@ type CreateBillRequest struct {
 	Rent            float64  `json:"rent"             binding:"required,gte=0"`
 	Period          string   `json:"period"           binding:"required,len=7"` // YYYY-MM
 	ImageURL        string   `json:"imageUrl"`
+	MeterReplaced   bool     `json:"meterReplaced"`
 }
 
 // UpdateBillPaymentRequest marks a bill as paid or unpaid.
@@ -139,17 +144,22 @@ type UpdateSettingsRequest struct {
 
 // OCRRequest is the OCR request body.
 type OCRRequest struct {
-	ImageBase64     string  `json:"imageBase64"`
-	ImageURL        string  `json:"imageUrl"`
-	PreviousReading float64 `json:"previousReading"`
+	ImageBase64     string   `json:"imageBase64"`
+	ImageURL        string   `json:"imageUrl"`
+	PreviousReading float64  `json:"previousReading" binding:"gte=0"`
+	PreviousUsage   *float64 `json:"previousUsage,omitempty" binding:"omitempty,gte=0"`
 }
 
 // OCRResponse is the OCR response.
 type OCRResponse struct {
-	Reading    float64 `json:"reading"`
-	Confidence float64 `json:"confidence"`
-	RawText    string  `json:"rawText,omitempty"`
-	Model      string  `json:"model"`
+	Reading        float64 `json:"reading"`
+	Confidence     float64 `json:"confidence"`
+	RawText        string  `json:"rawText,omitempty"`
+	Model          string  `json:"model"`
+	FallbackUsed   bool    `json:"fallbackUsed,omitempty"`
+	RequiresReview bool    `json:"requiresReview"`
+	ReviewReason   string  `json:"reviewReason,omitempty"`
+	Attempts       int     `json:"attempts"`
 }
 
 // SignedUploadRequest requests a signed upload URL.

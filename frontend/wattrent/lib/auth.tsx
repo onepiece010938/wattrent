@@ -31,6 +31,7 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
+  sendEmailVerification,
   signOut as fbSignOut,
   updateProfile as fbUpdateProfile,
 } from 'firebase/auth';
@@ -48,6 +49,7 @@ export interface AuthUser {
   email: string | null;
   displayName: string | null;
   photoURL: string | null;
+  emailVerified?: boolean;
 }
 
 export interface AuthContextValue {
@@ -64,6 +66,8 @@ export interface AuthContextValue {
   sendReset(email: string): Promise<void>;
   signOut(): Promise<void>;
   deleteAccount(): Promise<void>;
+  sendVerification(): Promise<void>;
+  refreshIdentity(): Promise<void>;
 }
 
 const Context = createContext<AuthContextValue | null>(null);
@@ -74,6 +78,7 @@ function fromFirebaseUser(u: FirebaseUser): AuthUser {
     email: u.email,
     displayName: u.displayName,
     photoURL: u.photoURL,
+    emailVerified: u.emailVerified,
   };
 }
 
@@ -194,9 +199,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [auth]);
 
+  const sendVerification = useCallback(async () => {
+    if (!auth?.currentUser) throw new Error('auth.not_configured');
+    await sendEmailVerification(auth.currentUser);
+  }, [auth]);
+
+  const refreshIdentity = useCallback(async () => {
+    if (!auth?.currentUser) return;
+    await auth.currentUser.reload();
+    await auth.currentUser.getIdToken(true);
+    setUser(fromFirebaseUser(auth.currentUser));
+  }, [auth]);
+
   const value = useMemo<AuthContextValue>(
-    () => ({ user, status, mode, signIn, signUp, sendReset, signOut, deleteAccount }),
-    [user, status, mode, signIn, signUp, sendReset, signOut, deleteAccount],
+    () => ({ user, status, mode, signIn, signUp, sendReset, signOut, deleteAccount, sendVerification, refreshIdentity }),
+    [user, status, mode, signIn, signUp, sendReset, signOut, deleteAccount, sendVerification, refreshIdentity],
   );
 
   return <Context.Provider value={value}>{children}</Context.Provider>;

@@ -1,4 +1,85 @@
 {
+  "reports": {
+    "selectMonth": "選擇 {{period}}",
+    "title": "租屋費用儀表板", "billYear": "帳單年度", "annualOverview": "年度總覽", "annualBilled": "年度帳單總額", "coverage": "{{count}} 筆帳單・{{months}} / 12 個月份",
+    "updated": "已更新 {{time}}", "unavailable": "--", "electricity": "電費", "rent": "房租", "total": "含房租合計", "paid": "已標記匯款", "unpaid": "待匯款",
+    "trend": "費用趨勢", "trendChart": "每月租屋費用曲線圖", "electricityChange": "電費較上月", "noComparison": "尚無可比較的前月", "monthRecords": "{{count}} 筆帳單・{{usage}} 度",
+    "bySpace": "各空間費用分佈", "emptyMonth": "本月尚無帳單", "emptyYear": "{{year}} 年尚無帳單", "loadFailed": "暫時無法取得費用報表，請重試。", "invalidData": "部分帳單金額異常，無法安全計算報表。",
+    "previousYear": "上一個報表年度", "nextYear": "下一個報表年度", "previousMonth": "上個月", "nextMonth": "下個月"
+  },
+  "rentals": {
+    "waitForSpace": "正在載入此空間的最新電表設定，請稍候。",
+    "title": "租屋空間", "scope": "目前空間", "switch": "選擇租屋空間", "personal": "個人紀錄", "all": "全部空間",
+    "select": "空間", "create": "建立空間", "join": "加入空間", "name": "空間名稱", "namePlaceholder": "例如：信義公寓・A 房",
+    "memberCount": "{{count}} 位成員", "archived": "已封存", "useSpace": "使用此空間", "members": "共同成員", "manage": "空間設定",
+    "roles": { "owner": "擁有者", "editor": "可共同管理", "viewer": "僅檢視" },
+    "invite": "邀請共同管理", "inviteEmail": "受邀者信箱", "createInvite": "建立邀請", "inviteCode": "邀請碼", "copyCode": "複製邀請碼", "paste": "貼上邀請碼",
+    "codeCopied": "邀請碼已複製", "invitationText": "邀請加入 WattRent 租屋空間：{{name}}\n邀請碼：{{code}}\n邀請限指定信箱使用，7 天內有效。",
+    "accepted": "已接受", "revoked": "已撤銷", "expired": "已過期", "expires": "有效至 {{date}}", "revoke": "撤銷邀請", "revokeConfirm": "確定撤銷這份邀請？",
+    "changeRole": "變更成員權限", "changeRoleConfirm": "變更 {{name}} 的帳單管理權限？", "transfer": "移轉擁有權", "transferConfirm": "將 {{name}} 設為擁有者？你將保留共同管理權限。",
+    "removeMember": "移除成員", "removeMemberConfirm": "將 {{name}} 移出此空間？", "leave": "離開空間", "leaveConfirm": "確定離開？共同紀錄仍由其他成員保留。",
+    "archive": "封存空間", "archiveConfirm": "封存後仍可查看歷史，但不能新增或修改帳單，確定繼續？", "restore": "恢復空間", "restoreConfirm": "恢復此空間的帳單管理功能？",
+    "delete": "刪除空間", "deleteConfirm": "永久刪除「{{name}}」及其中帳單與電表照片？請先移除其他成員，此操作無法復原。",
+    "verificationRequired": "加入前需先驗證受邀的信箱。", "sendVerification": "寄送驗證信", "verificationSent": "驗證信已寄出", "refreshIdentity": "我已驗證信箱・重新整理",
+    "joined": "已加入 {{name}}", "loadFailed": "無法載入成員或邀請，請重試。", "actionFailed": "操作暫時無法完成，請重試。",
+    "readOnly": "此空間目前僅能檢視", "chooseForCapture": "請選擇一個可編輯空間來建立帳單。", "recordedBy": "由 {{name}} 記錄匯款", "legacyPayer": "舊帳單未記錄匯款人",
+    "paymentConfirm": "將以「{{name}}」記錄這筆匯款？", "unsavedSwitch": "捨棄尚未儲存的變更並切換空間？"
+  },
+  "billMedia": {
+    "textCopied": "帳單文字已複製，並隨照片附上文字帳單圖。",
+    "messageTooLong": "分享文字太長，請縮短訊息或改為只分享文字。",
+    "attachments": "分享附件",
+    "includeMeter": "附上電表照片",
+    "includeReceipt": "附上轉帳成功截圖",
+    "receipt": "轉帳成功截圖",
+    "pickMeter": "附加電表照片",
+    "pickReceipt": "附加轉帳成功截圖",
+    "replaceReceipt": "更換轉帳截圖",
+    "removeReceipt": "移除轉帳截圖",
+    "removeFailed": "無法移除本機附件，請重試。",
+    "receiptLocal": "轉帳截圖只保留在此裝置的 App 內，不會上傳到 WattRent。",
+    "textOnly": "分享文字",
+    "withPhotos": "分享文字與照片",
+    "noAttachments": "請選擇至少一張要附上的照片，或改為只分享文字。",
+    "photoUnavailable": "無法取得電表照片，請重試或只分享文字。",
+    "shareUnavailable": "此瀏覽器無法分享圖片檔案，請使用 Android App 或只分享文字。",
+    "shareFailed": "無法開啟照片分享，請重試。",
+    "unavailable": "無法使用本機照片儲存，請登入後再試。",
+    "saveFailed": "無法保留選取的照片，原有附件未變更。",
+    "localPhotoFailed": "帳單已儲存，但未能保留本機電表照片副本。",
+    "cleanupFailed": "雲端操作已完成，但本機附件未能完整清除，請重試本機清理。",
+    "photosPermission": "允許 WattRent 選取電表照片與轉帳收據。",
+    "savePhotosPermission": "允許 WattRent 將拍攝的電表照片儲存到相簿。",
+    "retrySave": "重新儲存照片",
+    "openSettings": "開啟設定",
+    "album": {
+      "saving": "正在將電表照片儲存到相簿…",
+      "saved": "電表照片已儲存到手機相簿",
+      "denied": "未取得相簿權限，電表照片尚未另存。",
+      "failed": "無法將電表照片儲存到手機相簿。",
+      "unsupported": "此瀏覽器無法自動儲存到手機相簿。"
+    }
+  },
+  "meterSafety": {
+    "invalid": "請輸入有效且不小於零的電表讀數。",
+    "missingDigits": "辨識結果的位數少於上次讀數（{{previous}}），可能漏辨識數字。請重新拍照或手動輸入完整讀數。",
+    "belowPrevious": "本次讀數低於上次（{{previous}}）。請確認照片；若已換表，請登記新表起始讀數。",
+    "replaced": "已更換電表",
+    "startingLabel": "新電表起始讀數（度）",
+    "startingRequired": "請先填寫新電表的起始讀數，再辨識或計算。",
+    "replacementScope": "本帳單只包含新表用量，不包含舊電表尚未結算的用量。",
+    "reviewLabel": "我已核對照片中的完整讀數",
+    "reviewRequired": "請先對照照片，確認完整讀數無誤。",
+    "invalidBill": "請輸入大於零的電價，以及有效且不小於零的租金。"
+  },
+  "billComparison": {
+    "current": "本期電費",
+    "pending": "待確認讀數",
+    "previous": "上期電費（{{period}}）：{{amount}}",
+    "noPrevious": "上期電費：尚無前一筆帳單",
+    "unavailable": "上期電費：目前無法取得",
+    "difference": "電費較上期：{{amount}}"
+  },
   "common": {
     "save": "儲存",
     "cancel": "取消",
@@ -41,6 +122,9 @@
   },
   "capture": {
     "title": "拍攝電表",
+    "takePhoto": "拍攝電表照片",
+    "choosePhoto": "選取電表照片",
+    "flipCamera": "切換相機",
     "cameraPermissionTitle": "需要相機權限才能拍攝電表",
     "grantPermission": "授予權限",
     "setupRequiredTitle": "請先完成基本設定",
@@ -69,6 +153,8 @@
     "loadSettingsFailed": "載入設定失敗",
     "createBillFailedConsole": "建立帳單失敗",
     "ocrSucceeded": "已識別度數：{{reading}} 度",
+    "ocrFallbackSucceeded": "主模型額度已用盡，已改用 {{model}} 辨識：{{reading}} 度。",
+    "ocrFallbackReview": "主模型額度已用盡，已改用 {{model}}；儲存前仍請對照照片核對度數。",
     "ocrRetry": "重試識別",
     "ocrSkipped": "已跳過 OCR（開發模式）",
     "verifyReadingHint": "請對照照片確認度數後再儲存。"
@@ -130,7 +216,7 @@
     "exportDataMessage": "確定要匯出所有帳單記錄嗎？",
     "dataExported": "資料已匯出",
     "clearDataTitle": "清除資料",
-    "clearDataMessage": "確定要清除所有資料嗎？此操作無法復原。",
+    "clearDataMessage": "清除個人帳單、設定與本機附件？共同空間的帳本及成員資格會保留，此操作無法復原。",
     "allDataCleared": "所有資料已清除",
     "clearDataFailed": "清除資料失敗",
     "loadSettingsFailed": "載入設定失敗",
@@ -183,6 +269,17 @@
     "format": "{{year}}年{{month}}月"
   },
   "errors": {
+    "settings": { "load_failed": "無法載入此空間設定，請重新載入後再編輯或儲存。" },
+    "rental": {
+      "forbidden": "你不是此空間成員，或權限已被移除。", "read_only": "此空間已封存，或你的權限僅限檢視。", "owner_required": "只有空間擁有者可以執行此操作。",
+      "invalid_name": "請輸入 80 字以內的有效空間名稱。", "verify_email": "請先驗證受邀信箱，再重新整理登入身分。", "invalid_invite": "邀請無效、已過期、遭撤銷或已由其他人使用。",
+      "wrong_email": "請使用這份邀請指定的信箱登入。", "already_member": "此信箱已是成員。", "member_limit": "每個空間最多 20 位共同成員。",
+      "invalid_member": "成員或權限無效。", "transfer_required": "請先移轉擁有權再離開。", "select_one": "請為此操作選擇一個租屋空間。",
+      "invalid_image_scope": "此照片不屬於目前的租屋空間。", "remove_members_first": "請先移除其他成員，再刪除這個空間。", "deleting": "此空間正在刪除，請重試以完成清理。",
+      "transfer_before_account_delete": "刪除帳號前，請先移轉或刪除你擁有的租屋空間。", "invalid_year": "請選擇有效的報表年份。", "report_limit": "紀錄過多，請選擇單一空間查看報表。",
+      "access_lost": "空間權限已變更，已切回個人紀錄。", "service_unavailable": "租屋空間暫時無法載入，請重新整理。"
+    },
+    "bill": { "stale_reading": "其他成員已更新電表讀數，請重新載入前次讀數後再建立帳單。" },
     "backend": {
       "unreachable": "無法連線到後端 ({{url}})：請確認 backend 已啟動，且手機與電腦在同一網路。",
       "parseFailed": "HTTP {{status}}：無法解析回應",
@@ -195,6 +292,7 @@
       "compressionFailed": "圖片處理失敗，請換一張照片。",
       "not_configured": "伺服器端未設定電表辨識（缺 GEMINI_API_KEY），請手動輸入度數。",
       "upstream_failed": "電表辨識服務暫時無法使用，請手動輸入度數或稍後再試。",
+      "quota_exhausted": "目前可用的辨識模型都已達額度上限，請手動輸入度數或稍後再試。",
       "no_response": "辨識服務沒有回應，請手動輸入度數或重試。",
       "invalid_model_output": "辨識結果無法解析，請手動輸入度數。",
       "download_failed": "無法讀取圖片，請重新拍照。",
@@ -208,7 +306,7 @@
     }
   },
   "app": {
-    "version": "WattRent v1.0.0"
+    "version": "WattRent v1.2.1"
   },
   "notFound": {
     "title": "找不到此頁面",

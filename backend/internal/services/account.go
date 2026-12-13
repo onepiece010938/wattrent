@@ -52,6 +52,25 @@ func (s *AccountService) DeleteAccount(ctx context.Context, uid string) error {
 	if uid == "" {
 		return middleware.ErrUnauthorized
 	}
+	owned := s.fs.Collection("rentals").Where("ownerUid", "==", uid).Limit(1).Documents(ctx)
+	_, ownedError := owned.Next()
+	owned.Stop()
+	if ownedError == nil {
+		return rentalError(409, "transfer_before_account_delete")
+	}
+	if ownedError != iterator.Done {
+		return ownedError
+	}
+	rentals := NewRentalService(s.fs)
+	joined, err := rentals.List(ctx, uid)
+	if err != nil {
+		return err
+	}
+	for _, rental := range joined {
+		if err := rentals.RemoveMember(ctx, uid, rental.ID, uid); err != nil {
+			return err
+		}
+	}
 
 	// 1. Meter photos in GCS (users/{uid}/...). Surfacing the error lets the
 	//    client retry; a retry re-lists and finds nothing to delete.
@@ -110,6 +129,9 @@ func (s *AccountService) ClearData(ctx context.Context, uid string) error {
 		if err != nil {
 			slog.Error("clear data: list sub-collections failed", "uid", uid, "err", err)
 			return &middleware.AppError{HTTPStatus: 502, Key: "errors.account.clear_failed", Cause: err}
+		}
+		if col.ID == "rentals" {
+			continue
 		}
 
 		docs := col.DocumentRefs(ctx)

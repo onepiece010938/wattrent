@@ -1,9 +1,11 @@
-export default {
+const mediaPermissions = require('./locales/en.json').billMedia;
+
+module.exports = {
   expo: {
     name: "WattRent",
     slug: "wattrent",
     owner: "onepiece010938",
-    version: "1.0.0",
+    version: "1.2.1",
     orientation: "portrait",
     icon: "./assets/icon.png",
     userInterfaceStyle: "automatic",
@@ -29,6 +31,16 @@ export default {
       // expo-web-browser config plugin — registers the in-app browser used by
       // expo-auth-session (LINE OAuth flow). No options needed.
       "expo-web-browser",
+      [
+        "expo-media-library",
+        {
+          photosPermission: mediaPermissions.photosPermission,
+          savePhotosPermission: mediaPermissions.savePhotosPermission,
+          granularPermissions: [],
+          isAccessMediaLocationEnabled: false
+        }
+      ],
+      ["react-native-share", { ios: [], android: [] }],
       // Native Google Sign-In (@react-native-google-signin/google-signin).
       // Android authenticates via Google Play Services using the Web client ID
       // passed to GoogleSignin.configure() in lib/googleAuth.ts, so no
@@ -38,13 +50,15 @@ export default {
       [
         "expo-camera",
         {
-          cameraPermission: "Allow WattRent to use the camera to take meter photos"
+          cameraPermission: "Allow WattRent to use the camera to take meter photos",
+          recordAudioAndroid: false
         }
       ],
       [
         "expo-image-picker",
         {
-          photosPermission: "Allow WattRent to access the photo library to pick meter photos"
+          photosPermission: mediaPermissions.photosPermission,
+          microphonePermission: false
         }
       ],
       [
@@ -146,6 +160,7 @@ export default {
     },
     android: {
       package: "app.wattrent",
+      allowBackup: false,
       versionCode: 1,
       adaptiveIcon: {
         foregroundImage: "./assets/adaptive-icon.png",
@@ -155,6 +170,13 @@ export default {
         "android.permission.CAMERA",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
+      blockedPermissions: [
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_MEDIA_AUDIO",
+        "android.permission.ACCESS_MEDIA_LOCATION",
+        "android.permission.SYSTEM_ALERT_WINDOW"
       ]
     },
     web: {

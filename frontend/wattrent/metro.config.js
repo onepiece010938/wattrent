@@ -21,7 +21,7 @@ const config = getDefaultConfig(__dirname);
 // `require('react-native-google-mobile-ads')` returns `{}` on web and the
 // existing runtime guards bail out gracefully.
 // ─────────────────────────────────────────────────────────────────────────────
-const WEB_EMPTY_MODULES = new Set(['react-native-google-mobile-ads']);
+const WEB_EMPTY_MODULES = new Set(['react-native-google-mobile-ads', 'react-native-share']);
 
 const upstreamResolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, moduleName, platform) => {
@@ -34,4 +34,8 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   return context.resolveRequest(context, moduleName, platform);
 };
 
-module.exports = withNativeWind(config, { input: './global.css', inlineRem: 16 }); 
+module.exports = withNativeWind(config, {
+  input: './global.css',
+  inlineRem: 16,
+  forceWriteFileSystem: true,
+});

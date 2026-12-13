@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -18,6 +18,9 @@ import { formatPeriod } from '~/lib/period';
 import { formatMoney } from '~/lib/format';
 import { getDevMode, isDevModeAvailable } from '@/lib/devMode';
 import AdBanner from '@/components/AdBanner';
+import PreviousElectricityCost, { findPreviousBill } from '@/components/PreviousElectricityCost';
+import RentalSelector from '@/components/RentalSelector';
+import { useRentals } from '@/lib/rentals';
 
 export default function HistoryScreen() {
   const router = useRouter();
@@ -27,10 +30,13 @@ export default function HistoryScreen() {
   const [usingMock, setUsingMock] = useState(false);
   const { isDarkColorScheme } = useColorScheme();
   const { t, currentLanguage } = useTranslation();
+  const { selection } = useRentals();
+  const loadSequence = useRef(0);
   useFocusEffect(
     useCallback(() => {
       loadBills();
-    }, [])
+      return () => { loadSequence.current += 1; };
+    }, [selection])
   );
 
   const buildMockBills = (): Bill[] => [
@@ -64,8 +70,10 @@ export default function HistoryScreen() {
   ];
 
   const loadBills = async () => {
+    const sequence = ++loadSequence.current;
     setRefreshing(true);
     setLoadError(null);
+    setBills([]);
 
     // Dev-mode escape hatch: skip the API and show fixed demo data
     if (isDevModeAvailable() && getDevMode().forceMockHistory) {
@@ -76,23 +84,25 @@ export default function HistoryScreen() {
     }
 
     try {
-      const billsData = await apiService.getBills();
+      const billsData = await apiService.getBills(selection);
+      if (sequence !== loadSequence.current) return;
       setBills(billsData);
       setUsingMock(false);
     } catch (error) {
+      if (sequence !== loadSequence.current) return;
       console.error(t('history.loadBillsFailed'), error);
       // Surface the failure so the user knows what is going on instead of silently faking data
       setBills([]);
       setLoadError(error instanceof Error ? error.message : t('history.loadError'));
     } finally {
-      setRefreshing(false);
+      if (sequence === loadSequence.current) setRefreshing(false);
     }
   };
 
   const renderBillItem = ({ item }: { item: Bill }) => (
     <TouchableOpacity
       activeOpacity={0.7}
-      onPress={() => router.push({ pathname: '/bill/[id]', params: { id: item.id } })}
+      onPress={() => router.push({ pathname: '/bill/[id]', params: { id: item.id, rentalId: item.rentalId ?? 'personal' } })}
       className="bg-card rounded-2xl p-5 mb-4 shadow-sm border border-border"
     >
       <View className="flex-row items-center justify-between">
@@ -100,9 +110,15 @@ export default function HistoryScreen() {
           <Text className="text-sm text-muted-foreground">
             {formatPeriod(item.period, currentLanguage)}
           </Text>
+          {selection === 'all' && <Text className="text-xs text-primary mt-1">{item.rentalName ?? t('rentals.personal')}</Text>}
+          <Text className="text-xs text-muted-foreground mt-2">{t('history.totalAmount')}</Text>
           <Text className="text-2xl font-bold text-primary mt-1">
             {formatMoney(item.totalAmount, currentLanguage)}
           </Text>
+          <PreviousElectricityCost previous={findPreviousBill(item, bills)} currentCost={item.electricityCost} />
+          {item.paidAt && <Text className="text-xs text-muted-foreground mt-2">
+            {item.paidBy ? t('rentals.recordedBy', { name: item.paidBy.name || item.paidBy.email }) : t('rentals.legacyPayer')}
+          </Text>}
           <View className="mt-2 flex-row items-center">
             {item.paidAt ? (
               <View className="flex-row items-center bg-emerald-100 dark:bg-emerald-900/40 px-2.5 py-0.5 rounded-full">
@@ -142,6 +158,7 @@ export default function HistoryScreen() {
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <View className="flex-1 px-5">
+        <RentalSelector />
         <Text className="text-3xl font-bold text-foreground pt-5 pb-4">
           {t('history.title')}
         </Text>
@@ -149,7 +166,7 @@ export default function HistoryScreen() {
         <FlatList
           data={bills}
           renderItem={renderBillItem}
-          keyExtractor={(item) => item.id}
+          keyExtractor={(item) => `${item.rentalId ?? 'personal'}:${item.id}`}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingBottom: 20 }}
           refreshControl={

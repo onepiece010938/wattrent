@@ -42,7 +42,7 @@ module.exports = {
         },
       },
       borderWidth: {
-        hairline: hairlineWidth(),
+        hairline: !process.env.NATIVEWIND_OS || process.env.NATIVEWIND_OS === 'web' ? '1px' : hairlineWidth(),
       },
     },
   },
@@ -51,15 +51,22 @@ module.exports = {
 
 function withOpacity(variableName) {
   return ({ opacityValue }) => {
+    if (!process.env.NATIVEWIND_OS || process.env.NATIVEWIND_OS === 'web') {
+      return opacityValue === undefined ? `rgb(var(--${variableName}))` : `rgb(var(--${variableName}) / ${opacityValue})`;
+    }
     if (opacityValue !== undefined) {
       return platformSelect({
         ios: `rgb(var(--${variableName}) / ${opacityValue})`,
         android: `rgb(var(--android-${variableName}) / ${opacityValue})`,
+        web: `rgb(var(--${variableName}) / ${opacityValue})`,
+        default: `rgb(var(--${variableName}) / ${opacityValue})`,
       });
     }
     return platformSelect({
       ios: `rgb(var(--${variableName}))`,
       android: `rgb(var(--android-${variableName}))`,
+      web: `rgb(var(--${variableName}))`,
+      default: `rgb(var(--${variableName}))`,
     });
   };
 }

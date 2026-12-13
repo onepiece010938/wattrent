@@ -82,7 +82,11 @@ func main() {
 	settingsSvc := services.NewSettingsService(cls.Firestore)
 	billSvc := services.NewBillService(cls.Firestore, settingsSvc)
 	storageSvc := services.NewStorageService(cls.Storage, cfg.MetersBucket)
-	ocrSvc := services.NewOCRService(cls.Gemini, storageSvc, cfg.GeminiModel)
+	var fallbackModels []string
+	if cfg.AIBackend == "gemini" {
+		fallbackModels = services.FreeOCRFallbackModels()
+	}
+	ocrSvc := services.NewOCRService(cls.Gemini, storageSvc, cfg.GeminiModel, fallbackModels...)
 	userSvc := services.NewUserService(cls.Firestore)
 	// deleteAuthUser is disabled under AUTH_BYPASS where the uid is a synthetic
 	// dev user that exists in no Firebase project.
@@ -161,6 +165,8 @@ func buildRouter(
 	userHandler := handlers.NewUserHandler(userSvc)
 	accountHandler := handlers.NewAccountHandler(accountSvc)
 	lineAuthHandler := handlers.NewLINEAuthHandler(lineSvc)
+	rentalSvc := services.NewRentalService(cls.Firestore, storageSvc)
+	rentalHandler := handlers.NewRentalHandler(rentalSvc, billSvc)
 
 	api := r.Group("/api/v1")
 	api.GET("/health", func(c *gin.Context) {
@@ -192,15 +198,32 @@ func buildRouter(
 		authed.POST("/users/me", userHandler.UpsertMe)
 		authed.DELETE("/users/me", accountHandler.DeleteMe)
 		authed.DELETE("/users/me/data", accountHandler.ClearData)
+		authed.GET("/rentals", rentalHandler.List)
+		authed.POST("/rentals", rentalHandler.Create)
+		authed.POST("/rentals/accept", rentalHandler.AcceptInvite)
+		authed.GET("/rentals/bills", rentalHandler.RecentBills)
+		authed.GET("/rentals/:id", rentalHandler.Get)
+		authed.PATCH("/rentals/:id", rentalHandler.Update)
+		authed.DELETE("/rentals/:id", rentalHandler.Delete)
+		authed.GET("/rentals/:id/members", rentalHandler.Members)
+		authed.PATCH("/rentals/:id/members/:uid", rentalHandler.SetMemberRole)
+		authed.DELETE("/rentals/:id/members/:uid", rentalHandler.RemoveMember)
+		authed.POST("/rentals/:id/ownership", rentalHandler.Transfer)
+		authed.GET("/rentals/:id/invites", rentalHandler.Invites)
+		authed.POST("/rentals/:id/invites", rentalHandler.CreateInvite)
+		authed.DELETE("/rentals/:id/invites/:invite", rentalHandler.RevokeInvite)
+		authed.GET("/reports/expenses", rentalHandler.Expenses)
+		records := authed.Group("")
+		records.Use(handlers.RentalScope(rentalSvc))
 
 		// OCR (extra rate limit on top of the global one)
-		authed.POST("/ocr/process", ocrLimiter.Middleware(), ocrHandler.Process)
+		records.POST("/ocr/process", ocrLimiter.Middleware(), ocrHandler.Process)
 
 		// Uploads
-		authed.POST("/uploads/sign", uploadHandler.Sign)
+		records.POST("/uploads/sign", uploadHandler.Sign)
 
 		// Bills
-		bills := authed.Group("/bills")
+		bills := records.Group("/bills")
 		bills.POST("", billHandler.Create)
 		bills.GET("", billHandler.List)
 		bills.GET("/latest", billHandler.Latest)
@@ -209,7 +232,7 @@ func buildRouter(
 		bills.DELETE("/:id", billHandler.Delete)
 
 		// Settings (no longer takes :userId; uid comes from the token)
-		settings := authed.Group("/settings")
+		settings := records.Group("/settings")
 		settings.GET("", settingsHandler.Get)
 		settings.PUT("", settingsHandler.Save)
 		settings.PATCH("", settingsHandler.Patch)

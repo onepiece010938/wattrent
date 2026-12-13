@@ -1,4 +1,13 @@
 # Files not needed inside the build context
+.env
+.env.*
+!.env.example
+*-key.json
+*service-account*.json
+firebase-adminsdk-*.json
+credentials*.json
+*.pem
+*.key
 .git
 .github
 .gitignore

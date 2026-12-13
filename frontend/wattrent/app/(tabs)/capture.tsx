@@ -8,6 +8,8 @@ import {
   Alert,
   ScrollView,
   ActivityIndicator,
+  Switch,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, CameraType, useCameraPermissions } from 'expo-camera';
@@ -25,6 +27,13 @@ import { compressForOcr, base64ToBytes } from '@/lib/imageCompression';
 import { useToast } from '@/components/Toast';
 import telemetry from '@/lib/telemetry';
 import { maybeShowInterstitialAd, prefetchInterstitial } from '@/lib/ads';
+import { assessMeterReading } from '@/lib/meterReading';
+import { Bill } from '@/types';
+import PreviousElectricityCost from '@/components/PreviousElectricityCost';
+import { AlbumSaveResult, keepBillImage, saveMeterPhotoToAlbum } from '@/lib/billMedia';
+import { useAuth } from '@/lib/auth';
+import { useRentals } from '@/lib/rentals';
+import RentalSelector from '@/components/RentalSelector';
 
 // Keep numeric text fields to a valid decimal: digits plus at most one dot.
 // Prevents invalid input like "5.5.5" or stray characters that parseFloat would
@@ -42,6 +51,12 @@ export default function CaptureScreen() {
   const { isDarkColorScheme } = useColorScheme();
   const { t, currentLanguage } = useTranslation();
   const { showToast } = useToast();
+  const { user } = useAuth();
+  const { selection, readOnly } = useRentals();
+  const scopeRef = useRef(selection);
+  scopeRef.current = selection;
+  const loadedScope = useRef<string | null>(null);
+  const settingsSequence = useRef(0);
   // currentLanguage is only used for display; period is always sent to backend as YYYY-MM
   void currentLanguage;
   
@@ -49,6 +64,9 @@ export default function CaptureScreen() {
   const [facing, setFacing] = useState<CameraType>('back');
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
   const [capturedBase64, setCapturedBase64] = useState<string | null>(null);
+  const [cameraPhoto, setCameraPhoto] = useState(false);
+  const [albumStatus, setAlbumStatus] = useState<AlbumSaveResult | 'saving' | null>(null);
+  const [takingPicture, setTakingPicture] = useState(false);
   const [meterReading, setMeterReading] = useState('');
   const [electricityRate, setElectricityRate] = useState('4.5');
   const [rent, setRent] = useState('8000');
@@ -59,13 +77,19 @@ export default function CaptureScreen() {
   const [showConfirm, setShowConfirm] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savingStage, setSavingStage] = useState<'upload' | 'create' | null>(null);
-  const [lastUsage, setLastUsage] = useState<number | null>(null);
+  const [lastBill, setLastBill] = useState<Bill | null | undefined>(undefined);
+  const [baselineLoaded, setBaselineLoaded] = useState(false);
+  const [meterReplaced, setMeterReplaced] = useState(false);
+  const [replacementInitialReading, setReplacementInitialReading] = useState('');
+  const [readingVerified, setReadingVerified] = useState(false);
+  const ocrSequence = useRef(0);
+  const lastUsage = lastBill?.electricityUsage ?? null;
+  const activePreviousReading = meterReplaced ? Number(replacementInitialReading) : Number(previousReading);
   const [setupCompleted, setSetupCompleted] = useState<boolean | null>(null);
   const [isCameraReady, setIsCameraReady] = useState(false);
   const [isScreenFocused, setIsScreenFocused] = useState(false);
 
   useEffect(() => {
-    loadSettings();
     // Preload the post-bill interstitial so it can show instantly when the
     // user finishes saving. ~3-5s typical download time; by the time the
     // user has taken a photo + OCR'd + confirmed, the ad is ready.
@@ -75,6 +99,12 @@ export default function CaptureScreen() {
   // Handle screen-focus changes
   useFocusEffect(
     React.useCallback(() => {
+      if (loadedScope.current !== selection) {
+        retake();
+        setShowConfirm(false);
+        setLastBill(undefined);
+        setSetupCompleted(null);
+      }
       setIsScreenFocused(true);
       setIsCameraReady(false);
       // Refresh settings on focus so newly-saved defaults (setupCompleted, rate,
@@ -87,21 +117,30 @@ export default function CaptureScreen() {
       }, 100);
 
       return () => {
+        settingsSequence.current += 1;
+        ocrSequence.current += 1;
         setIsScreenFocused(false);
         setIsCameraReady(false);
         clearTimeout(timer);
       };
-    }, [])
+    }, [selection, readOnly])
   );
 
   const loadSettings = async () => {
+    const sequence = ++settingsSequence.current;
+    const target = selection;
+    setBaselineLoaded(false);
+    if (target === 'all' || readOnly) { setBaselineLoaded(true); return; }
     try {
-      const settings = await settingsService.getSettings();
+      const settings = await settingsService.getSettings(target);
+      if (sequence !== settingsSequence.current || scopeRef.current !== target) return;
       setElectricityRate(settings.defaultElectricityRate.toString());
       setRent(settings.defaultRent.toString());
       setPreviousReading(settings.previousMeterReading.toString());
       setSetupCompleted(settings.setupCompleted ?? false);
     } catch (error) {
+      if (sequence !== settingsSequence.current || scopeRef.current !== target) return;
+      setSetupCompleted(false);
       console.error(t('capture.loadSettingsFailed'), error);
       telemetry.captureException(error, { scope: 'capture.loadSettings' });
     }
@@ -109,17 +148,31 @@ export default function CaptureScreen() {
     // Best-effort: fetch the most recent bill so we can warn the user about
     // sudden usage spikes (anomaly detection). Failure here is silent.
     try {
-      const latest = await apiService.getLatestBill();
-      if (latest && typeof latest.electricityUsage === 'number') {
-        setLastUsage(latest.electricityUsage);
-      }
+      const latest = await apiService.getLatestBill(target);
+      if (sequence !== settingsSequence.current || scopeRef.current !== target) return;
+      setLastBill(latest);
     } catch {
-      // ignore
+      if (sequence === settingsSequence.current && scopeRef.current === target) setLastBill(undefined);
+    } finally {
+      if (sequence === settingsSequence.current && scopeRef.current === target) {
+        loadedScope.current = target;
+        setBaselineLoaded(true);
+      }
     }
   };
 
+  const invalidateRecognition = () => {
+    ocrSequence.current += 1;
+    setProcessing(false);
+    setMeterReading('');
+    setOcrError(null);
+    setLowConfidence(false);
+    setReadingVerified(false);
+  };
+
   const takePicture = async () => {
-    if (cameraRef.current && isCameraReady) {
+    if (cameraRef.current && isCameraReady && !takingPicture) {
+      setTakingPicture(true);
       try {
         // Capture at full quality, compression handled separately to control cost
         const photo = await cameraRef.current.takePictureAsync({
@@ -127,11 +180,13 @@ export default function CaptureScreen() {
           base64: false,
         });
         if (photo) {
-          await prepareAndProcess(photo.uri);
+          await prepareAndProcess(photo.uri, true);
         }
       } catch (error) {
         console.error(t('capture.takePictureFailed'), error);
         Alert.alert(t('common.error'), t('capture.takePictureFailed'));
+      } finally {
+        setTakingPicture(false);
       }
     }
   };
@@ -157,17 +212,27 @@ export default function CaptureScreen() {
   };
 
   // Compress -> show preview -> kick off OCR. Centralises the camera & gallery flow.
-  const prepareAndProcess = async (uri: string) => {
-    setOcrError(null);
-    setLowConfidence(false);
-    setMeterReading('');
+  const persistCameraPhoto = async (uri: string) => {
+    setAlbumStatus('saving');
+    setAlbumStatus(await saveMeterPhotoToAlbum(uri));
+  };
+
+  const prepareAndProcess = async (uri: string, fromCamera = false) => {
+    invalidateRecognition();
+    const preparationSequence = ocrSequence.current;
     setCapturedImage(uri);
     setCapturedBase64(null);
+    setCameraPhoto(fromCamera);
+    setAlbumStatus(null);
+    if (fromCamera) await persistCameraPhoto(uri);
+    if (preparationSequence !== ocrSequence.current) return;
     try {
       const compressed = await compressForOcr(uri);
+      if (preparationSequence !== ocrSequence.current) return;
       setCapturedBase64(compressed.base64);
       await processImage(compressed.base64);
     } catch (error) {
+      if (preparationSequence !== ocrSequence.current) return;
       console.error('image compression failed', error);
       setOcrError(t('errors.ocr.compressionFailed'));
     }
@@ -177,10 +242,16 @@ export default function CaptureScreen() {
     if (!imageBase64) {
       return;
     }
+    if (!baselineLoaded || loadedScope.current !== selection || (meterReplaced && replacementInitialReading.trim() === '')) {
+      setOcrError(t('meterSafety.startingRequired'));
+      return;
+    }
+    const requestSequence = ++ocrSequence.current;
+    setReadingVerified(false);
 
     // Dev mode: skip Gemini call entirely to save cost while testing UI
     if (isDevModeAvailable() && getDevMode().skipOcr) {
-      const prev = parseFloat(previousReading) || 0;
+      const prev = activePreviousReading;
       const fake = String(Math.round(prev + 50 + Math.random() * 150));
       setMeterReading(fake);
       showToast({ kind: 'info', message: t('capture.ocrSkipped') });
@@ -193,23 +264,39 @@ export default function CaptureScreen() {
     try {
       const result = await apiService.processImage({
         imageBase64,
-        previousReading: parseFloat(previousReading) || 0,
-      });
-      if (result?.reading != null) {
+        previousReading: activePreviousReading,
+        previousUsage: meterReplaced ? undefined : lastUsage ?? undefined,
+      }, selection);
+      if (requestSequence !== ocrSequence.current) return;
+      if (result?.reading != null && Number.isFinite(result.reading)) {
         setMeterReading(String(result.reading));
-        if (typeof result.confidence === 'number' && result.confidence < 0.85) {
+        const issue = assessMeterReading(result.reading, activePreviousReading, meterReplaced ? null : lastUsage);
+        if (issue && issue !== 'unusualUsage') {
+          setLowConfidence(true);
+          setOcrError(t(`meterSafety.${issue}`, { previous: activePreviousReading }));
+          return;
+        }
+        if (result.requiresReview || !Number.isFinite(result.confidence) || result.confidence < 0.85 || issue === 'unusualUsage') {
           setLowConfidence(true);
           showToast({
             kind: 'info',
-            message: t('errors.ocr.lowConfidence', { percent: Math.round(result.confidence * 100) }),
+            message: result.fallbackUsed
+              ? t('capture.ocrFallbackReview', { model: result.model ?? 'Gemini' })
+              : t('capture.verifyReadingHint'),
           });
         } else {
-          showToast({ kind: 'success', message: t('capture.ocrSucceeded', { reading: result.reading }) });
+          showToast({
+            kind: 'success',
+            message: result.fallbackUsed
+              ? t('capture.ocrFallbackSucceeded', { model: result.model ?? 'Gemini', reading: result.reading })
+              : t('capture.ocrSucceeded', { reading: result.reading }),
+          });
         }
       } else {
         setOcrError(t('errors.ocr.failed'));
       }
     } catch (error) {
+      if (requestSequence !== ocrSequence.current) return;
       console.error('OCR failed', error);
       telemetry.captureException(error, { scope: 'capture.ocr' });
       const message = error instanceof Error ? error.message : String(error);
@@ -223,7 +310,7 @@ export default function CaptureScreen() {
         setOcrError(message || t('errors.ocr.failed'));
       }
     } finally {
-      setProcessing(false);
+      if (requestSequence === ocrSequence.current) setProcessing(false);
     }
   };
 
@@ -233,21 +320,25 @@ export default function CaptureScreen() {
     }
   };
 
-  const calculateBill = async () => {
-    if (!meterReading) {
-      Alert.alert(t('common.error'), t('capture.pleaseEnterMeterReading'));
+  const validationError = (): string | null => {
+    if (readOnly || selection === 'all') return 'rentals.chooseForCapture';
+    if (!baselineLoaded || loadedScope.current !== selection) return 'rentals.waitForSpace';
+    if (!meterReading.trim()) return 'capture.pleaseEnterMeterReading';
+    if (meterReplaced && !replacementInitialReading.trim()) return 'meterSafety.startingRequired';
+    const issue = assessMeterReading(Number(meterReading), activePreviousReading, meterReplaced ? null : lastUsage);
+    if (issue && issue !== 'unusualUsage') return `meterSafety.${issue}`;
+    if (!Number.isFinite(Number(electricityRate)) || Number(electricityRate) <= 0 ||
+        !rent.trim() || !Number.isFinite(Number(rent)) || Number(rent) < 0) return 'meterSafety.invalidBill';
+    if ((lowConfidence || issue === 'unusualUsage') && !readingVerified) return 'meterSafety.reviewRequired';
+    return null;
+  };
+
+  const calculateBill = () => {
+    const error = validationError();
+    if (error) {
+      Alert.alert(t('common.error'), t(error, { previous: activePreviousReading }));
       return;
     }
-
-    const currentReading = parseFloat(meterReading);
-    const prevReading = parseFloat(previousReading);
-
-    if (currentReading < prevReading) {
-      Alert.alert(t('common.error'), t('capture.currentReadingCannotBeLower'));
-      return;
-    }
-
-    // Open the confirm step instead of saving immediately
     setShowConfirm(true);
   };
 
@@ -257,6 +348,12 @@ export default function CaptureScreen() {
     `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
   const confirmAndSave = async () => {
+    const error = validationError();
+    if (error) {
+      setShowConfirm(false);
+      Alert.alert(t('common.error'), t(error, { previous: activePreviousReading }));
+      return;
+    }
     const currentReading = parseFloat(meterReading);
     const rate = parseFloat(electricityRate);
     const rentAmount = parseFloat(rent);
@@ -271,7 +368,7 @@ export default function CaptureScreen() {
         try {
           setSavingStage('upload');
           const uploadId = newUploadId();
-          const signed = await apiService.signUpload(uploadId, 'image/jpeg');
+          const signed = await apiService.signUpload(uploadId, 'image/jpeg', selection);
           const bytes = base64ToBytes(capturedBase64);
           await apiService.putBinaryToSignedUrl(signed.uploadUrl, bytes, 'image/jpeg');
           imageUrl = signed.gcsPath;
@@ -282,17 +379,32 @@ export default function CaptureScreen() {
       }
 
       setSavingStage('create');
+      if (scopeRef.current !== selection) return;
       const bill = await apiService.createBill({
         meterReading: currentReading,
-        previousReading: parseFloat(previousReading) || 0,
+        previousReading: activePreviousReading,
         electricityRate: rate,
         rent: rentAmount,
         period,
         imageUrl,
-      });
-      void bill;
+        meterReplaced,
+      }, selection);
+      if (user?.uid && capturedImage) {
+        try {
+          await keepBillImage(user.uid, selection === 'personal' ? bill.id : `${selection}:${bill.id}`, 'meter', capturedImage);
+        } catch {
+          showToast({ kind: 'info', message: t('billMedia.localPhotoFailed') });
+        }
+      }
+
+      if (scopeRef.current !== selection) return;
 
       setShowConfirm(false);
+      setPreviousReading(String(bill.meterReading));
+      setLastBill(bill);
+      setIsScreenFocused(false);
+      setIsCameraReady(false);
+      retake();
       showToast({ kind: 'success', message: t('capture.billCalculatedAndSaved') });
       // Bridge the "bill saved" → "history" transition with an interstitial
       // ad. No-op when no ad is ready, on cooldown, or on Web/Jest. Awaiting
@@ -302,7 +414,12 @@ export default function CaptureScreen() {
       router.push('/(tabs)/history');
     } catch (error) {
       console.error(t('capture.createBillFailedConsole'), error);
-      Alert.alert(t('common.error'), t('capture.createBillFailed'));
+      const key = error instanceof Error && error.message.startsWith('errors.') ? error.message : 'capture.createBillFailed';
+      Alert.alert(t('common.error'), t(key));
+      if (key === 'errors.bill.stale_reading' && scopeRef.current === selection) {
+        setShowConfirm(false);
+        await loadSettings();
+      }
     } finally {
       setSaving(false);
       setSavingStage(null);
@@ -312,9 +429,11 @@ export default function CaptureScreen() {
   const retake = () => {
     setCapturedImage(null);
     setCapturedBase64(null);
-    setMeterReading('');
-    setOcrError(null);
-    setLowConfidence(false);
+    setCameraPhoto(false);
+    setAlbumStatus(null);
+    invalidateRecognition();
+    setMeterReplaced(false);
+    setReplacementInitialReading('');
   };
 
   const handleCameraFlip = () => {
@@ -330,9 +449,21 @@ export default function CaptureScreen() {
   // Gate the capture flow behind onboarding: until the user has saved their
   // defaults (rate / rent / previous reading), send them to Settings first so
   // bills aren't created with placeholder defaults.
+  if (readOnly) {
+    return <SafeAreaView className="flex-1 bg-background" edges={['top', 'bottom']}>
+      <View className="px-5"><RentalSelector allowAll={false} /></View>
+      <View className="flex-1 items-center justify-center px-6 gap-4">
+        <Ionicons name="lock-closed-outline" size={44} color={isDarkColorScheme ? '#67e8f9' : '#0e7490'} />
+        <Text className="text-lg font-semibold text-foreground">{t('rentals.readOnly')}</Text>
+        <Text className="text-sm text-muted-foreground text-center">{t('rentals.chooseForCapture')}</Text>
+      </View>
+    </SafeAreaView>;
+  }
+
   if (setupCompleted === false) {
     return (
       <SafeAreaView className="flex-1 bg-background" edges={['top', 'bottom']}>
+        <View className="px-5"><RentalSelector allowAll={false} /></View>
         <View className="flex-1 justify-center items-center px-6">
           <Ionicons
             name="settings-outline"
@@ -363,6 +494,7 @@ export default function CaptureScreen() {
   if (!permission.granted) {
     return (
       <SafeAreaView className="flex-1 bg-background" edges={['top', 'bottom']}>
+        <View className="px-5"><RentalSelector allowAll={false} /></View>
         <View className="flex-1 justify-center items-center px-6">
           <Ionicons 
             name="camera-outline" 
@@ -385,13 +517,14 @@ export default function CaptureScreen() {
 
   if (capturedImage) {
     const currentReadingNum = parseFloat(meterReading) || 0;
-    const prevReadingNum = parseFloat(previousReading) || 0;
+    const prevReadingNum = activePreviousReading || 0;
     const rateNum = parseFloat(electricityRate) || 0;
     const rentNum = parseFloat(rent) || 0;
     const usageNum = Math.max(0, currentReadingNum - prevReadingNum);
     const electricityCostNum = usageNum * rateNum;
     const totalNum = electricityCostNum + rentNum;
     const fmt = (n: number) => (Number.isInteger(n) ? n.toString() : n.toFixed(2));
+    const readingIssue = assessMeterReading(Number(meterReading), activePreviousReading, meterReplaced ? null : lastUsage);
 
     return (
       <SafeAreaView className="flex-1 bg-background" edges={['top']}>
@@ -401,6 +534,7 @@ export default function CaptureScreen() {
           contentContainerStyle={{ paddingBottom: 20 }}
         >
           <View className="p-5">
+            <RentalSelector allowAll={false} disabled={saving || processing || takingPicture} />
             <View className="relative mb-6">
               <Image 
                 source={{ uri: capturedImage }} 
@@ -414,6 +548,26 @@ export default function CaptureScreen() {
                 </View>
               )}
             </View>
+
+            {cameraPhoto && albumStatus && (
+              <View className="mb-4 gap-2">
+                <Text accessibilityLiveRegion="polite" className="text-sm text-muted-foreground">
+                  {t(`billMedia.album.${albumStatus}`)}
+                </Text>
+                {(albumStatus === 'denied' || albumStatus === 'failed') && (
+                  <View className="flex-row gap-4">
+                    <TouchableOpacity onPress={() => persistCameraPhoto(capturedImage)}>
+                      <Text className="text-primary font-semibold">{t('billMedia.retrySave')}</Text>
+                    </TouchableOpacity>
+                    {albumStatus === 'denied' && (
+                      <TouchableOpacity onPress={() => Linking.openSettings().catch(() => undefined)}>
+                        <Text className="text-primary font-semibold">{t('billMedia.openSettings')}</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                )}
+              </View>
+            )}
 
             {ocrError && (
               <View className="bg-red-50 dark:bg-red-900/40 border border-red-300 dark:border-red-700 rounded-lg p-3 mb-4">
@@ -446,6 +600,39 @@ export default function CaptureScreen() {
             )}
 
             <View className="space-y-4">
+              <PreviousElectricityCost previous={lastBill}
+                currentCost={meterReading && (readingIssue === null || readingIssue === 'unusualUsage') ? electricityCostNum : undefined} />
+              <View className="flex-row items-center justify-between gap-3 py-3">
+                <Text className="flex-1 text-sm font-medium text-foreground">{t('meterSafety.replaced')}</Text>
+                <Switch
+                  accessibilityLabel={t('meterSafety.replaced')}
+                  value={meterReplaced}
+                  onValueChange={(value) => {
+                    setMeterReplaced(value);
+                    setReplacementInitialReading('');
+                    invalidateRecognition();
+                  }}
+                />
+              </View>
+              {meterReplaced && (
+                <View className="mb-3 gap-2">
+                  <Text className="text-sm text-muted-foreground">{t('meterSafety.startingLabel')}</Text>
+                  <TextInput
+                    accessibilityLabel={t('meterSafety.startingLabel')}
+                    className="border border-border rounded-lg px-4 py-3 text-foreground bg-card text-base"
+                    value={replacementInitialReading}
+                    keyboardType="decimal-pad"
+                    onChangeText={(text) => {
+                      setReplacementInitialReading(sanitizeDecimal(text));
+                      invalidateRecognition();
+                    }}
+                  />
+                  <Text className="text-sm text-muted-foreground">{t('meterSafety.replacementScope')}</Text>
+                  <TouchableOpacity onPress={retryOcr} disabled={processing || !replacementInitialReading.trim()}>
+                    <Text className="text-primary font-semibold">{t('capture.ocrRetry')}</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
               <View>
                 <Text className="text-sm font-medium text-muted-foreground mb-2">
                   {t('capture.meterReading')}
@@ -453,7 +640,13 @@ export default function CaptureScreen() {
                 <TextInput
                   className="border border-border rounded-lg px-4 py-3 text-foreground bg-card text-base"
                   value={meterReading}
-                  onChangeText={(text) => setMeterReading(sanitizeDecimal(text))}
+                  onChangeText={(text) => {
+                    ocrSequence.current += 1;
+                    setProcessing(false);
+                    setMeterReading(sanitizeDecimal(text));
+                    setOcrError(null);
+                    setReadingVerified(false);
+                  }}
                   keyboardType="numeric"
                   placeholder={t('capture.enterMeterReading')}
                   placeholderTextColor={isDarkColorScheme ? '#9CA3AF' : '#6B7280'}
@@ -467,12 +660,19 @@ export default function CaptureScreen() {
                 <TextInput
                   className="border border-border rounded-lg px-4 py-3 text-foreground bg-card text-base"
                   value={previousReading}
-                  onChangeText={(text) => setPreviousReading(sanitizeDecimal(text))}
+                  editable={false}
                   keyboardType="numeric"
                   placeholder={t('capture.enterPreviousMeterReading')}
                   placeholderTextColor={isDarkColorScheme ? '#9CA3AF' : '#6B7280'}
                 />
               </View>
+
+              {(lowConfidence || readingIssue === 'unusualUsage') && (
+                <View className="flex-row items-center justify-between gap-3 py-3">
+                  <Text className="flex-1 text-sm text-foreground">{t('meterSafety.reviewLabel')}</Text>
+                  <Switch accessibilityLabel={t('meterSafety.reviewLabel')} value={readingVerified} onValueChange={setReadingVerified} />
+                </View>
+              )}
 
               <View>
                 <Text className="text-sm font-medium text-muted-foreground mb-2">
@@ -571,6 +771,8 @@ export default function CaptureScreen() {
                 <Text className="text-sm text-card-foreground">
                   {t('capturePreview.rentLine', { rent: fmt(rentNum) })}
                 </Text>
+                <PreviousElectricityCost previous={lastBill} currentCost={electricityCostNum} />
+                {meterReplaced && <Text className="text-sm text-muted-foreground">{t('meterSafety.replacementScope')}</Text>}
                 <View className="border-t border-border pt-2 mt-1">
                   <Text className="text-lg font-bold text-primary">
                     {t('capturePreview.totalLine', { total: fmt(totalNum) })}
@@ -635,7 +837,7 @@ export default function CaptureScreen() {
   }
 
   // Only render the camera when the screen is focused and the camera is ready
-  if (!isScreenFocused || !isCameraReady) {
+  if (!isScreenFocused || !isCameraReady || !baselineLoaded) {
     return (
       <SafeAreaView className="flex-1 bg-black" edges={['top', 'bottom']}>
         <View className="flex-1 justify-center items-center">
@@ -648,6 +850,7 @@ export default function CaptureScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-black" edges={['top', 'bottom']}>
+      <View className="bg-background px-5"><RentalSelector allowAll={false} disabled={takingPicture} /></View>
       <View className="flex-1 relative">
         <CameraView 
           style={{ flex: 1 }} 
@@ -662,6 +865,7 @@ export default function CaptureScreen() {
           <TouchableOpacity
             className="bg-black/30 rounded-full p-3"
             onPress={handleCameraFlip}
+            accessibilityLabel={t('capture.flipCamera')}
           >
             <Ionicons name="camera-reverse" size={30} color="#FFFFFF" />
           </TouchableOpacity>
@@ -672,6 +876,7 @@ export default function CaptureScreen() {
             <TouchableOpacity 
               className="bg-black/30 rounded-full p-3"
               onPress={pickImage}
+              accessibilityLabel={t('capture.choosePhoto')}
             >
               <Ionicons name="images" size={30} color="#FFFFFF" />
             </TouchableOpacity>
@@ -679,7 +884,8 @@ export default function CaptureScreen() {
             <TouchableOpacity 
               className="bg-white rounded-full p-5"
               onPress={takePicture}
-              disabled={!isCameraReady}
+              disabled={!isCameraReady || takingPicture}
+              accessibilityLabel={t('capture.takePhoto')}
             >
               <View className="bg-white rounded-full w-16 h-16 border-4 border-black" />
             </TouchableOpacity>

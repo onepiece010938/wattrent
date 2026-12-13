@@ -25,13 +25,13 @@ func NewSettingsService(fs *firestore.Client) *SettingsService {
 
 const settingsDocID = "current"
 
-func (s *SettingsService) settingsRef(uid string) *firestore.DocumentRef {
-	return s.fs.Collection("users").Doc(uid).Collection("settings").Doc(settingsDocID)
+func (s *SettingsService) settingsRef(ctx context.Context, uid string) *firestore.DocumentRef {
+	return recordCollection(ctx, s.fs, uid, "settings").Doc(settingsDocID)
 }
 
 // Get fetches the user's settings; returns the defaults if none exist (without writing them).
 func (s *SettingsService) Get(ctx context.Context, uid string) (*models.UserSettings, error) {
-	snap, err := s.settingsRef(uid).Get(ctx)
+	snap, err := s.settingsRef(ctx, uid).Get(ctx)
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
 			d := models.DefaultUserSettings()
@@ -54,8 +54,15 @@ func (s *SettingsService) Save(ctx context.Context, uid string, settings *models
 		return middleware.ErrUnauthorized
 	}
 	settings.UpdatedAt = time.Now().UTC()
-	_, err := s.settingsRef(uid).Set(ctx, settings)
-	return err
+	return s.fs.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		if err := authorizeRentalTransaction(ctx, tx, s.fs, uid); err != nil {
+			return err
+		}
+		if err := tx.Set(s.settingsRef(ctx, uid), settings); err != nil {
+			return err
+		}
+		return tx.Update(s.settingsRef(ctx, uid), []firestore.Update{{Path: "updatedAt", Value: firestore.ServerTimestamp}})
+	})
 }
 
 // Patch performs a partial update; nil fields are left untouched.
@@ -98,8 +105,17 @@ func (s *SettingsService) Patch(ctx context.Context, uid string, req *models.Upd
 
 	updates = append(updates, firestore.Update{Path: "updatedAt", Value: firestore.ServerTimestamp})
 
-	ref := s.settingsRef(uid)
-	if _, err := ref.Update(ctx, updates); err != nil {
+	ref := s.settingsRef(ctx, uid)
+	updateError := s.fs.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		if err := authorizeRentalTransaction(ctx, tx, s.fs, uid); err != nil {
+			return err
+		}
+		if _, err := tx.Get(ref); err != nil {
+			return err
+		}
+		return tx.Update(ref, updates)
+	})
+	if err := updateError; err != nil {
 		// Auto-create the settings document if it does not yet exist
 		if status.Code(err) == codes.NotFound {
 			defaults := models.DefaultUserSettings()
@@ -150,16 +166,24 @@ func (s *SettingsService) applyPatchToStruct(dst *models.UserSettings, req *mode
 // SetPreviousMeterReading syncs the "previous reading" inside settings after a
 // bill is created. Usually wrapped in a transaction with the bill creation.
 func (s *SettingsService) SetPreviousMeterReading(ctx context.Context, uid string, reading float64) error {
-	_, err := s.settingsRef(uid).Set(ctx, map[string]interface{}{
-		"previousMeterReading": reading,
-		"updatedAt":            firestore.ServerTimestamp,
-	}, firestore.MergeAll)
-	return err
+	return s.fs.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		if err := authorizeRentalTransaction(ctx, tx, s.fs, uid); err != nil {
+			return err
+		}
+		return tx.Set(s.settingsRef(ctx, uid), map[string]interface{}{
+			"previousMeterReading": reading, "updatedAt": firestore.ServerTimestamp,
+		}, firestore.MergeAll)
+	})
 }
 
 // Delete removes the settings (resetting them to defaults).
 func (s *SettingsService) Delete(ctx context.Context, uid string) error {
-	_, err := s.settingsRef(uid).Delete(ctx)
+	err := s.fs.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		if err := authorizeRentalTransaction(ctx, tx, s.fs, uid); err != nil {
+			return err
+		}
+		return tx.Delete(s.settingsRef(ctx, uid))
+	})
 	if err != nil && status.Code(err) != codes.NotFound {
 		return err
 	}

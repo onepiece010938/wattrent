@@ -20,6 +20,10 @@ export interface BillOcrResult {
 // Bill (mirrors backend models.Bill; userId is omitted, derived from token).
 export interface Bill {
   id: string;
+  rentalId?: string;
+  rentalName?: string;
+  createdBy?: Actor;
+  paidBy?: Actor;
   period: string; // billing period (YYYY-MM)
   periodStart?: string; // ISO8601 produced by the backend
   meterReading: number;
@@ -41,6 +45,48 @@ export interface Bill {
   // legacy / mock; remove in the future
   userId?: string;
   meterReadingId?: string;
+}
+
+export interface Actor {
+  uid: string;
+  name: string;
+  email?: string;
+}
+
+export type RentalRole = 'owner' | 'editor' | 'viewer';
+
+export interface Rental {
+  id: string;
+  name: string;
+  ownerUid: string;
+  role: RentalRole;
+  memberCount: number;
+  archivedAt?: string;
+  deleting?: boolean;
+  createdAt: string;
+}
+
+export interface RentalMember extends Actor {
+  role: RentalRole;
+  joinedAt: string;
+}
+
+export interface RentalInvite {
+  id: string;
+  rentalId: string;
+  rentalName: string;
+  email: string;
+  role: 'editor' | 'viewer';
+  createdAt: string;
+  expiresAt: string;
+  acceptedBy?: string;
+  revoked: boolean;
+}
+
+export interface ExpenseReport {
+  year: number;
+  bills: Bill[];
+  scopeCount: number;
 }
 
 // User settings (mirrors backend models.UserSettings; userId is derived from token).
@@ -75,4 +121,8 @@ export interface OCRResult {
   confidence: number;
   rawText?: string;
   model?: string;
+  fallbackUsed?: boolean;
+  requiresReview?: boolean;
+  reviewReason?: string;
+  attempts?: number;
 }

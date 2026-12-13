@@ -1,0 +1,1 @@
+export { captureRef, releaseCapture } from 'react-native-view-shot';

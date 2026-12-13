@@ -36,6 +36,9 @@ func Auth(authClient *firebaseauth.Client, cfg *config.Config) gin.HandlerFunc {
 		if cfg.AuthBypass {
 			c.Set(ContextKeyUID, cfg.AuthBypassUID)
 			c.Set(ContextKeyEmail, "dev@example.com")
+			c.Request = c.Request.WithContext(models.WithActor(c.Request.Context(), models.Actor{
+				UID: cfg.AuthBypassUID, Email: "dev@example.com", Name: "Developer", EmailVerified: true,
+			}))
 			c.Next()
 			return
 		}
@@ -61,6 +64,11 @@ func Auth(authClient *firebaseauth.Client, cfg *config.Config) gin.HandlerFunc {
 		if email, ok := token.Claims["email"].(string); ok {
 			c.Set(ContextKeyEmail, email)
 		}
+		name, _ := token.Claims["name"].(string)
+		verified, _ := token.Claims["email_verified"].(bool)
+		c.Request = c.Request.WithContext(models.WithActor(c.Request.Context(), models.Actor{
+			UID: token.UID, Email: GetEmail(c), Name: name, EmailVerified: verified,
+		}))
 		c.Next()
 	}
 }

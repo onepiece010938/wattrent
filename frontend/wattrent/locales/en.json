@@ -1,4 +1,85 @@
 {
+  "reports": {
+    "selectMonth": "Select {{period}}",
+    "title": "Rental intelligence", "billYear": "BILL YEAR", "annualOverview": "Annual overview", "annualBilled": "Annual billed total", "coverage": "Bills: {{count}} · {{months}} / 12 months",
+    "updated": "Updated {{time}}", "unavailable": "--", "electricity": "Electricity", "rent": "Rent", "total": "Total incl. rent", "paid": "Marked transferred", "unpaid": "Awaiting transfer",
+    "trend": "Cost trajectory", "trendChart": "Monthly rental expense chart", "electricityChange": "Electricity vs. previous month", "noComparison": "No comparable prior month", "monthRecords": "Bills: {{count}} · {{usage}} kWh",
+    "bySpace": "Space allocation", "emptyMonth": "No bills in this month", "emptyYear": "No bills recorded for {{year}}", "loadFailed": "Could not load this expense report. Please retry.", "invalidData": "Some bill amounts are invalid. The report cannot be calculated safely.",
+    "previousYear": "Previous report year", "nextYear": "Next report year", "previousMonth": "Previous month", "nextMonth": "Next month"
+  },
+  "rentals": {
+    "waitForSpace": "Wait for this space's latest meter settings to load.",
+    "title": "Rental spaces", "scope": "Workspace", "switch": "Choose rental space", "personal": "Personal records", "all": "All spaces",
+    "select": "Spaces", "create": "Create space", "join": "Join space", "name": "Space name", "namePlaceholder": "e.g. Xinyi apartment · Room A",
+    "memberCount": "Members · {{count}}", "archived": "Archived", "useSpace": "Use this space", "members": "Members", "manage": "Space settings",
+    "roles": { "owner": "Owner", "editor": "Can manage bills", "viewer": "View only" },
+    "invite": "Invite a roommate", "inviteEmail": "Invited email address", "createInvite": "Create invitation", "inviteCode": "Invitation code", "copyCode": "Copy code", "paste": "Paste code",
+    "codeCopied": "Invitation code copied", "invitationText": "Join my WattRent space: {{name}}\nInvitation code: {{code}}\nThis invitation is email-bound and valid for 7 days.",
+    "accepted": "Accepted", "revoked": "Revoked", "expired": "Expired", "expires": "Expires {{date}}", "revoke": "Revoke invitation", "revokeConfirm": "Revoke this invitation?",
+    "changeRole": "Change member role", "changeRoleConfirm": "Change the bill-management permission for {{name}}?", "transfer": "Transfer ownership", "transferConfirm": "Make {{name}} the owner? You will become an editor.",
+    "removeMember": "Remove member", "removeMemberConfirm": "Remove {{name}} from this space?", "leave": "Leave space", "leaveConfirm": "Leave this space? Its shared records will remain with the other members.",
+    "archive": "Archive space", "archiveConfirm": "Archive this space? Records will remain available, but new changes will be disabled.", "restore": "Restore space", "restoreConfirm": "Restore this space for bill management?",
+    "delete": "Delete space", "deleteConfirm": "Permanently delete {{name}} and its bills and meter photos? Remove other members first. This cannot be undone.",
+    "verificationRequired": "The invited email must be verified before joining.", "sendVerification": "Send verification email", "verificationSent": "Verification email sent", "refreshIdentity": "I verified my email · refresh",
+    "joined": "Joined {{name}}", "loadFailed": "Could not load members or invitations.", "actionFailed": "The operation could not be completed. Please try again.",
+    "readOnly": "This space is view only", "chooseForCapture": "Choose one editable space to create a bill.", "recordedBy": "Transfer recorded by {{name}}", "legacyPayer": "Payer was not recorded on this older bill",
+    "paymentConfirm": "Record this transfer as {{name}}?", "unsavedSwitch": "Discard unsaved changes and switch spaces?"
+  },
+  "billMedia": {
+    "textCopied": "Bill text copied. A readable text image is included with your photos.",
+    "messageTooLong": "The share message is too long to render. Shorten it or share text only.",
+    "attachments": "Share attachments",
+    "includeMeter": "Include meter photo",
+    "includeReceipt": "Include transfer receipt",
+    "receipt": "Transfer receipt",
+    "pickMeter": "Attach meter photo",
+    "pickReceipt": "Attach transfer receipt",
+    "replaceReceipt": "Replace transfer receipt",
+    "removeReceipt": "Remove transfer receipt",
+    "removeFailed": "The local attachment could not be removed. Please try again.",
+    "receiptLocal": "Receipts stay in this app on your device and are not uploaded to WattRent.",
+    "textOnly": "Share text",
+    "withPhotos": "Share text and photos",
+    "noAttachments": "Select at least one photo to include, or share text only.",
+    "photoUnavailable": "The meter photo could not be retrieved. Retry or share text only.",
+    "shareUnavailable": "This browser cannot share photo files. Use the Android app or share text only.",
+    "shareFailed": "Could not open photo sharing. Please try again.",
+    "unavailable": "Local photo storage is unavailable. Please sign in and try again.",
+    "saveFailed": "Could not keep the selected photo. The previous attachment is unchanged.",
+    "localPhotoFailed": "The bill was saved, but its local photo copy could not be kept.",
+    "cleanupFailed": "The cloud operation completed, but local attachments could not be fully removed. Please retry local cleanup.",
+    "photosPermission": "Allow WattRent to select meter photos and transfer receipts.",
+    "savePhotosPermission": "Allow WattRent to save captured meter photos to your photo library.",
+    "retrySave": "Save photo again",
+    "openSettings": "Open settings",
+    "album": {
+      "saving": "Saving meter photo to your photo library...",
+      "saved": "Meter photo saved to your photo library",
+      "denied": "Photo library permission denied. The meter photo has not been saved.",
+      "failed": "The meter photo could not be saved to your photo library.",
+      "unsupported": "Photo-library saving is unavailable in this browser."
+    }
+  },
+  "meterSafety": {
+    "invalid": "Enter a valid, non-negative meter reading.",
+    "missingDigits": "The reading has fewer digits than the previous reading ({{previous}}). A digit may be missing. Retake the photo or enter the full reading.",
+    "belowPrevious": "The reading is below the previous reading ({{previous}}). Check the photo, or record a meter replacement with its new starting reading.",
+    "replaced": "Meter replaced",
+    "startingLabel": "New meter starting reading (kWh)",
+    "startingRequired": "Enter the new meter's starting reading before scanning or calculating.",
+    "replacementScope": "This bill includes only usage on the new meter. Unbilled usage on the old meter is not included.",
+    "reviewLabel": "I checked the full reading against the photo",
+    "reviewRequired": "Confirm the full reading against the photo before continuing.",
+    "invalidBill": "Enter a positive electricity rate and a valid, non-negative rent."
+  },
+  "billComparison": {
+    "current": "This period's electricity",
+    "pending": "Awaiting reading",
+    "previous": "Previous electricity ({{period}}): {{amount}}",
+    "noPrevious": "Previous electricity: no earlier bill",
+    "unavailable": "Previous electricity: unavailable",
+    "difference": "Electricity change vs. previous: {{amount}}"
+  },
   "common": {
     "save": "Save",
     "cancel": "Cancel",
@@ -41,6 +122,9 @@
   },
   "capture": {
     "title": "Capture Meter",
+    "takePhoto": "Take meter photo",
+    "choosePhoto": "Choose meter photo",
+    "flipCamera": "Switch camera",
     "cameraPermissionTitle": "Camera permission is required to capture meter readings",
     "grantPermission": "Grant Permission",
     "setupRequiredTitle": "Set up your defaults first",
@@ -69,6 +153,8 @@
     "loadSettingsFailed": "Failed to load settings",
     "createBillFailedConsole": "Failed to create bill",
     "ocrSucceeded": "Reading detected: {{reading}} kWh",
+    "ocrFallbackSucceeded": "Primary model quota reached. {{model}} detected {{reading}} kWh.",
+    "ocrFallbackReview": "Primary model quota reached. Used {{model}}; verify the reading against the photo before saving.",
     "ocrRetry": "Retry OCR",
     "ocrSkipped": "OCR skipped (dev mode)",
     "verifyReadingHint": "Please verify the reading from the photo before saving."
@@ -130,7 +216,7 @@
     "exportDataMessage": "Are you sure you want to export all bill records?",
     "dataExported": "Data exported successfully",
     "clearDataTitle": "Clear Data",
-    "clearDataMessage": "Are you sure you want to clear all data? This action cannot be undone.",
+    "clearDataMessage": "Clear your personal bills, settings and local attachments? Shared rental-space records and memberships will remain. This cannot be undone.",
     "allDataCleared": "All data cleared",
     "clearDataFailed": "Failed to clear data",
     "loadSettingsFailed": "Failed to load settings",
@@ -183,6 +269,17 @@
     "format": "{{month}} {{year}}"
   },
   "errors": {
+    "settings": { "load_failed": "This space's settings could not be loaded. Retry before editing or saving." },
+    "rental": {
+      "forbidden": "You are not a member of this space or no longer have access.", "read_only": "This space is archived or you have view-only access.", "owner_required": "Only the space owner can do this.",
+      "invalid_name": "Enter a valid space name of up to 80 characters.", "verify_email": "Verify the invited email address and refresh your sign-in before joining.", "invalid_invite": "This invitation is invalid, expired, revoked or already used.",
+      "wrong_email": "Sign in with the email address this invitation was issued to.", "already_member": "This email is already a member.", "member_limit": "A space can have up to 20 members.",
+      "invalid_member": "This member or role is invalid.", "transfer_required": "Transfer ownership before leaving.", "select_one": "Choose one rental space for this operation.",
+      "invalid_image_scope": "This photo does not belong to the selected space.", "remove_members_first": "Remove the other members before deleting this space.", "deleting": "This space is being deleted. Retry deletion to finish cleanup.",
+      "transfer_before_account_delete": "Transfer or delete the rental spaces you own before deleting your account.", "invalid_year": "Choose a valid report year.", "report_limit": "Too many records for this report. Choose a single space.",
+      "access_lost": "Space access changed. Personal records are now selected.", "service_unavailable": "Rental spaces are currently unavailable. Please refresh."
+    },
+    "bill": { "stale_reading": "Another member updated this meter. Reload the previous reading before creating the bill." },
     "backend": {
       "unreachable": "Cannot reach backend at {{url}}: ensure backend is running and your phone is on the same network.",
       "parseFailed": "HTTP {{status}}: failed to parse response",
@@ -195,6 +292,7 @@
       "compressionFailed": "Failed to prepare image. Please try a different photo.",
       "not_configured": "Meter recognition is not configured on the server (missing GEMINI_API_KEY). Please enter the reading manually.",
       "upstream_failed": "The meter-reading service is temporarily unavailable. Please enter the reading manually or try again later.",
+      "quota_exhausted": "All available recognition models have reached their quota. Enter the reading manually or try again later.",
       "no_response": "The recognition service did not respond. Please enter the reading manually or retry.",
       "invalid_model_output": "Could not parse the recognition result. Please enter the reading manually.",
       "download_failed": "Could not load the image. Please retake the photo.",
@@ -208,7 +306,7 @@
     }
   },
   "app": {
-    "version": "WattRent v1.0.0"
+    "version": "WattRent v1.2.1"
   },
   "notFound": {
     "title": "Page Not Found",
